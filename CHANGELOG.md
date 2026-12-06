@@ -18,6 +18,13 @@ unabhängig gebaut und versioniert — die Nummern dürfen auseinanderlaufen.
 - Echter Panel-Integrationstest für 19 gemeldete Standardsender inklusive Aliasse
   Sky Cinema Premieren → Sky Cinema Premiere und Deluxe Musik → Deluxe Music.
 
+### 2.4.1 — 06.12.2026
+
+- **Panel-EPG ergänzt einzelne Provider-Lücken (Linux-Zwischenversion):** Das
+  Panel-EPG wird jetzt auch geladen, wenn der Provider insgesamt schon
+  EPG-Daten liefert; vorher nur bei komplett leerem Provider-EPG.
+  Provider-Einträge behalten Vorrang.
+
 ### 2.4.0 — 06.12.2026
 
 - **EPG-Parität mit webOS:** Provider-XMLTV zuerst, bei Fehler oder leerem
@@ -118,6 +125,11 @@ unabhängig gebaut und versioniert — die Nummern dürfen auseinanderlaufen.
 - Gleicher EPG-Funktionsstand wie Linux 2.4.2: Das Panel ergänzt einzelne
   fehlende Sender auch bei ansonsten gefülltem Provider-EPG; Provider-Daten
   behalten Vorrang.
+
+### 2.4.1 — 06.12.2026
+
+- Linux-Zwischenversion (deb/rpm). Für Windows wurde kein eigenes MSI
+  gebaut; die Windows-Straße bleibt bis zum nächsten MSI-Build auf 2.4.0.
 
 ### 2.4.0 — 06.12.2026
 
