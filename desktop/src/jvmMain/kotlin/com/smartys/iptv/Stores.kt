@@ -3,6 +3,7 @@ package com.smartys.iptv
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Locale
 import java.util.UUID
 import java.util.prefs.Preferences
 
@@ -297,14 +298,31 @@ object CategoryPrefs {
 
     fun applyTo(scope: String, cats: List<Category>): List<Category> {
         val p = prefs(scope)
+        val labelled = cats.map { cat ->
+            p.get("label:${cat.id}", null)?.takeIf { it.isNotBlank() }?.let { cat.copy(name = it) } ?: cat
+        }
         val order = p.get("order", "")!!.split(",").filter { it.isNotBlank() }
         val hidden = p.get("hidden", "")!!.split(",").filter { it.isNotBlank() }.toSet()
-        val visible = cats.filter { it.id !in hidden }
+        val visible = labelled.filter { it.id !in hidden }
+        when (p.get("sort_mode", "manual")) {
+            "alpha" -> return visible.sortedBy { it.name.lowercase(Locale.ROOT) }
+            "alpha_desc" -> return visible.sortedByDescending { it.name.lowercase(Locale.ROOT) }
+            "numeric" -> return visible.sortedWith(compareBy({ it.id.toIntOrNull() ?: Int.MAX_VALUE }, { it.name }))
+        }
         if (order.isEmpty()) return visible
         val inOrder = order.mapNotNull { id -> visible.firstOrNull { it.id == id } }
         val rest = visible.filter { it.id !in order }
         return inOrder + rest
     }
+
+    fun sortMode(scope: String): String = prefs(scope).get("sort_mode", "manual") ?: "manual"
+    fun setSortMode(scope: String, mode: String) { prefs(scope).put("sort_mode", mode) }
+    fun setLabel(scope: String, catId: String, label: String) {
+        val key = "label:$catId"
+        if (label.isBlank()) prefs(scope).remove(key) else prefs(scope).put(key, label.trim())
+    }
+    fun hasLabel(scope: String, catId: String): Boolean =
+        !prefs(scope).get("label:$catId", null).isNullOrBlank()
 
     fun move(scope: String, catId: String, cats: List<Category>, delta: Int) {
         val p = prefs(scope)
@@ -361,8 +379,11 @@ object CategoryPrefs {
 
     fun unhideAll(scope: String) { prefs(scope).put("hidden", "") }
     fun reset(scope: String) {
-        prefs(scope).remove("order")
-        prefs(scope).remove("hidden")
+        val p = prefs(scope)
+        p.remove("order")
+        p.remove("hidden")
+        p.remove("sort_mode")
+        p.keys().filter { it.startsWith("label:") }.forEach { p.remove(it) }
     }
     fun isHidden(scope: String, catId: String): Boolean =
         prefs(scope).get("hidden", "")!!.split(",").filter { it.isNotBlank() }.contains(catId)

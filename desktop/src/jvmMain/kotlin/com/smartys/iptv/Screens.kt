@@ -316,7 +316,7 @@ private fun ChannelLogo(ch: LiveStream) {
                 modifier = Modifier.fillMaxSize().padding(4.dp),
             )
         } else {
-            Text(ch.num?.toString() ?: "•", color = TextMid, fontSize = 13.sp)
+            Text("•", color = TextMid, fontSize = 13.sp)
         }
     }
 }
@@ -334,6 +334,11 @@ private fun ChannelRow(ch: LiveStream, vm: DesktopViewModel, isFav: Boolean, onT
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (AppSettings.channelNumbers()) {
+            Text(ch.num?.toString() ?: "•", color = TextMid, fontSize = 13.sp,
+                modifier = Modifier.width(32.dp), textAlign = TextAlign.Center)
+            Spacer(Modifier.width(6.dp))
+        }
         ChannelLogo(ch)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -374,6 +379,8 @@ fun CategoryMenuDialog(
     var mode by remember { mutableStateOf(if (startMulti) 1 else 0) }   // 0 = Einzel, 1 = Mehrfach
     var marked by remember { mutableStateOf(setOf(cat.id)) }
     var version by remember { mutableStateOf(0) }
+    var renameOpen by remember { mutableStateOf(false) }
+    var renameText by remember(cat.id) { mutableStateOf(cat.name) }
     val visible = remember(cats, version) { CategoryPrefs.applyTo(scope, cats) }
     // Über den sichtbaren Einstieg geöffnet: alle Gruppen vorab markieren
     // ("MARKIERT = BEHALTEN") — dann blendet man gezielt die ab, die weg sollen.
@@ -393,12 +400,28 @@ fun CategoryMenuDialog(
         },
         text = {
             when (mode) {
-                0 -> Column {
+                0 -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    MenuItem("✏ Gruppe umbenennen") { renameOpen = true }
+                    if (CategoryPrefs.hasLabel(scope, cat.id)) MenuItem("↩ Originalname wiederherstellen") {
+                        CategoryPrefs.setLabel(scope, cat.id, ""); onChanged(); onDismiss()
+                    }
                     MenuItem("▲ Nach oben verschieben") {
                         CategoryPrefs.move(scope, cat.id, visible, -1); onChanged(); onDismiss()
                     }
                     MenuItem("▼ Nach unten verschieben") {
                         CategoryPrefs.move(scope, cat.id, visible, 1); onChanged(); onDismiss()
+                    }
+                    MenuItem("🔤 Gruppen A–Z") {
+                        CategoryPrefs.setSortMode(scope, "alpha"); onChanged(); onDismiss()
+                    }
+                    MenuItem("🔤 Gruppen Z–A") {
+                        CategoryPrefs.setSortMode(scope, "alpha_desc"); onChanged(); onDismiss()
+                    }
+                    MenuItem("🔢 Gruppen numerisch") {
+                        CategoryPrefs.setSortMode(scope, "numeric"); onChanged(); onDismiss()
+                    }
+                    MenuItem("✋ Manuelle Reihenfolge") {
+                        CategoryPrefs.setSortMode(scope, "manual"); onChanged(); onDismiss()
                     }
                     MenuItem("🎯 Mehrere Gruppen markieren") { marked = setOf(cat.id); mode = 1 }
                     MenuItem("🚫 Ausblenden") {
@@ -488,6 +511,35 @@ fun CategoryMenuDialog(
             { TextButton(onClick = { marked = setOf(cat.id); mode = 0 }) { Text(I18n.s("← Zurück"), color = TextMid) } }
         } else null
     )
+    if (renameOpen) {
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            containerColor = Card,
+            title = { Text(I18n.s("Gruppe umbenennen"), color = TextHi) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    label = { Text(I18n.s("Anzeigename")) },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    CategoryPrefs.setLabel(scope, cat.id, renameText)
+                    renameOpen = false
+                    version++
+                    onChanged()
+                    onDismiss()
+                }) { Text(I18n.s("Speichern"), color = Accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameOpen = false }) {
+                    Text(I18n.s("Abbrechen"), color = TextMid)
+                }
+            },
+        )
+    }
 }
 
 @Composable

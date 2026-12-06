@@ -462,6 +462,25 @@ fun SettingsScreen(vm: DesktopViewModel) {
 
         Spacer(Modifier.height(16.dp))
 
+        // ---- Senderliste ----
+        Text(I18n.s("Senderliste"), color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        var nummernEin by remember { mutableStateOf(AppSettings.channelNumbers()) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(
+                checked = nummernEin,
+                onCheckedChange = { on ->
+                    nummernEin = on
+                    AppSettings.setChannelNumbers(on)
+                },
+                colors = SwitchDefaults.colors(checkedThumbColor = Accent, checkedTrackColor = Color(0x55FFC94D)),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(I18n.s("Sendernummern anzeigen — Senderlogos bleiben sichtbar"), color = TextMid, fontSize = 13.sp)
+        }
+
+        Spacer(Modifier.height(16.dp))
+
         // ---- Fenster im Vordergrund halten (Always-on-Top) ----
         Text(I18n.s("Fenster"), color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))

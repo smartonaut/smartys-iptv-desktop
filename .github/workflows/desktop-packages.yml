@@ -1,0 +1,66 @@
+name: desktop-packages
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+          - os: windows-latest
+            target: windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Oeffentlichen Code auf Lines/Secrets pruefen
+        run: python tools/check_public_clean.py
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Native Linux-Engines laden
+        if: matrix.target == 'linux'
+        run: |
+          mkdir -p desktop/src/jvmMain/resources/libvlc desktop/src/jvmMain/resources/libmpv
+          curl -fL --retry 3 -o desktop/src/jvmMain/resources/libvlc/libvlc-linux-x64.zip https://github.com/smartonaut/smartys-iptv-desktop/releases/download/v2.2.8/libvlc-linux-x64.zip
+          curl -fL --retry 3 -o desktop/src/jvmMain/resources/libmpv/libmpv-linux-x64.zip https://github.com/smartonaut/smartys-iptv-desktop/releases/download/v2.2.8/libmpv-linux-x64.zip
+          sudo apt-get update
+          sudo apt-get install -y rpm
+
+      - name: Native Windows-Engines und WiX laden
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop/src/jvmMain/resources/libvlc, desktop/src/jvmMain/resources/libmpv | Out-Null
+          Invoke-WebRequest -Uri https://github.com/smartonaut/smartys-iptv-desktop/releases/download/v2.2.8/libvlc-windows-x64.zip -OutFile desktop/src/jvmMain/resources/libvlc/libvlc-windows-x64.zip
+          Invoke-WebRequest -Uri https://github.com/smartonaut/smartys-iptv-desktop/releases/download/v2.2.8/libmpv-windows-x64.zip -OutFile desktop/src/jvmMain/resources/libmpv/libmpv-windows-x64.zip
+          choco install wixtoolset --no-progress -y
+
+      - name: Linux DEB und RPM bauen
+        if: matrix.target == 'linux'
+        run: ./gradlew :desktop:jvmTest :desktop:packageDeb :desktop:packageRpm --console=plain --no-daemon
+
+      - name: Windows MSI bauen
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: ./gradlew.bat :desktop:jvmTest :desktop:packageMsi --console=plain --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartysIPTV-${{ matrix.target }}
+          path: |
+            desktop/build/compose/binaries/main/deb/*.deb
+            desktop/build/compose/binaries/main/rpm/*.rpm
+            desktop/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: error

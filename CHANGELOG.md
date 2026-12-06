@@ -20,6 +20,8 @@ unabhängig gebaut und versioniert — die Nummern dürfen auseinanderlaufen.
 - EPG-Raster lädt asynchron nach, filtert versteckte Gruppen/Kanäle und Sender
   ohne Programm, scrollt auf die laufende Sendung und ist virtualisiert.
 - Player-Kopfzeile blendet sich mit dem OSD aus; EPG zeigt auch „noch X min“.
+- Gruppen lassen sich umbenennen sowie A–Z, Z–A, numerisch oder manuell
+  sortieren; Sendernummern sind unabhaengig von den Logos ein-/ausblendbar.
 - **Cache & Logos leeren** in den Einstellungen; Provider-Caches sind getrennt
   und Profilwechsel verwerfen den alten EPG-Index vollständig.
 - Linux-Pakete enthalten nur noch Linux-libVLC/libmpv; Windows-Binaries werden

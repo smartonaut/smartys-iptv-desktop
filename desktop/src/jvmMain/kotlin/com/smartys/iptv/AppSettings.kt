@@ -136,6 +136,10 @@ object AppSettings {
 
     fun setCacheSeconds(seconds: Int) = set("cache_seconds", seconds.coerceIn(0, 60).toString())
 
+    /** Sendernummern in der Live-Liste (Logos bleiben davon unabhaengig). */
+    fun channelNumbers(): Boolean = get("channel_numbers", "true").toBoolean()
+    fun setChannelNumbers(enabled: Boolean) = set("channel_numbers", enabled.toString())
+
     /**
      * Effektive libVLC-Argumente für den Decoding-Modus:
      *  - auto: keine (libVLC auto-detekt, wie die VLC-App)

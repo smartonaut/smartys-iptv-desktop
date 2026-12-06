@@ -82,7 +82,10 @@ Hänger hilft `pkill -9 -f SmartysIPTV`, das Log bleibt erhalten.
 ## Hinweis
 
 Zugangsdaten werden per Pairing vom Panel geladen, nicht im Code gespeichert.
-Keine Lines, keine Zugangsdaten im Repository.
+Keine Lines, keine Zugangsdaten im Repository. **GitHub ist ausschließlich die
+Clean-Version:** keine privaten IPs, internen Testdaten oder echten Lines;
+erlaubt sind nur der legale Demomodus und lokale Dummy-Tests.
+`tools/check_public_clean.py` blockiert solche Inhalte auch in der CI.
 
 ## Lizenz
 

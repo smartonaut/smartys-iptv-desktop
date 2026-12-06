@@ -15,3 +15,12 @@ dist/
 *.so
 *.tar.gz
 *.zip
+
+# Oeffentliches Repo: niemals lokale Lines, Zugangsdaten oder Schluessel.
+.env
+.env.*
+**/firma.properties
+local.properties
+*.p12
+*.jks
+*.keystore
