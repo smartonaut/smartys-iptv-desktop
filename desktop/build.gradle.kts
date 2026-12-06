@@ -93,6 +93,13 @@ kotlin {
     }
 }
 
+// Tests muessen unabhaengig vom echten Benutzerprofil laufen. Auf CI-Runnern
+// ist XDG_CONFIG_HOME teilweise gesetzt und wuerde CredStoreIdentityTest aus
+// seiner per Test umgebogenen user.home-Sandbox in den Runner-Benutzer leiten.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    environment.remove("XDG_CONFIG_HOME")
+}
+
 /** Verhindert scheinbar erfolgreiche Installer ohne Video-Engine. */
 val verifyNativeResources by tasks.registering {
     doLast {
