@@ -14,7 +14,7 @@ plugins {
  * selbst konnte sie nicht anzeigen, und eine hartkodierte Fusszeile waere beim
  * naechsten Bump stehengeblieben.
  */
-val appVersion = "2.4.0"
+val appVersion = "2.4.1"
 val windowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 
 // Erzeugt BuildInfo.kt mit der Version. Laeuft bei jedem Build neu, damit die

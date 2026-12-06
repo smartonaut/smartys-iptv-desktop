@@ -26,7 +26,8 @@ data class XmltvProgramme(
 /**
  * Gemeinsames XMLTV-EPG fuer Provider und freies Panel-Backup.
  *
- * - Provider zuerst; panel.smartys.tech/epg/DE.xml nur wenn dieser leer/ausfaellt.
+ * - Provider zuerst; panel.smartys.tech/epg/DE.xml ergaenzt zusaetzlich alle
+ *   einzeln fehlenden Sender und ersetzt niemals vorhandene Provider-Daten.
  * - StAX-Streaming statt DOM, damit auch grosse XML-Dateien auf Desktop/Windows
  *   nicht als kompletter Dokumentenbaum im Speicher liegen.
  * - Senderzuordnung: exakte channel-id, dann display-name/Name, dann Aliasse.

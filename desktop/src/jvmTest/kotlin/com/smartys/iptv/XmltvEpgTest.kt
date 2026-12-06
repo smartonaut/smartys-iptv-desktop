@@ -68,9 +68,20 @@ class XmltvEpgTest {
                 XmltvEpg.reset()
                 assertTrue(XmltvEpg.loadFallback(forceRefresh = true))
                 assertTrue(XmltvEpg.hasFallbackData())
-                val programme = XmltvEpg.programmesForName("DE - Das Erste HD")
-                assertTrue(programme.isNotEmpty(), "Panel-EPG muss Das Erste per display-name finden")
-                println("Panel-Integration: ${programme.size} Sendungen fuer Das Erste")
+                val sender = listOf(
+                    "DE - Das Erste HD", "DE - VOX HD", "DE - VOXup HD",
+                    "DE - sixx HD", "DE - 3sat HD", "DE - arte HD",
+                    "DE - Kabel Eins CLASSICS", "DE - HGTV HD",
+                    "DE - Sky Showcase HD", "DE - Sky Sport News HD",
+                    "DE - Sky Replay HD", "DE - Sky Cinema Action HD",
+                    "DE - Sky Cinema Premieren HD", "DE - ProSieben MAXX HD",
+                    "DE - DMAX HD", "DE - KiKA HD", "DE - Syfy HD",
+                )
+                sender.forEach { name ->
+                    val treffer = XmltvEpg.programmesForName(name)
+                    assertTrue(treffer.isNotEmpty(), "Panel-EPG fehlt fuer $name")
+                    println("Panel-Integration: ${treffer.size} Sendungen fuer $name")
+                }
             } finally {
                 XmltvEpg.clearCache()
                 System.setProperty("user.home", oldHome)

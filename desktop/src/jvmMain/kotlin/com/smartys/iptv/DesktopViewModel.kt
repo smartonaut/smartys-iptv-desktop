@@ -509,15 +509,12 @@ class DesktopViewModel {
         scope.launch {
             val url = "${c.url}/xmltv.php?username=${c.user}&password=${c.pass}"
             val ok = XmltvEpg.ensureLoaded(url)
-            // Exakt wie webOS: Backup laden, wenn der Provider FEHLT oder leer
-            // ist — nicht nur dann, wenn der Provider erfolgreich war.
-            if (ok && XmltvEpg.hasProviderData()) {
-                xmltvReady.value = true
-            } else {
-                val fbOk = XmltvEpg.loadFallback()
-                fallbackReady.value = fbOk
-                xmltvReady.value = fbOk
-            }
+            // Auch ein insgesamt gefuelltes Provider-EPG kann einzelne Sender
+            // auslassen (VOX, sixx, 3sat, arte, ...). Das Panel deshalb IMMER
+            // als ergaenzende Quelle laden; programmesFor() nutzt Provider zuerst.
+            val fbOk = XmltvEpg.loadFallback()
+            fallbackReady.value = fbOk
+            xmltvReady.value = (ok && XmltvEpg.hasProviderData()) || fbOk
         }
     }
 
