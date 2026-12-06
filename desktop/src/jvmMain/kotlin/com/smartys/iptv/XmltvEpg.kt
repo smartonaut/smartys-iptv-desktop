@@ -6,6 +6,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -13,6 +15,7 @@ import java.util.TimeZone
 import javax.xml.stream.XMLInputFactory
 import javax.xml.stream.XMLStreamConstants
 
+// Long = epoch milliseconds (UTC). XMLTV-Timestamps mit Offset werden auf UTC normalisiert.
 data class XmltvProgramme(
     val start: Long,
     val stop: Long,
@@ -21,19 +24,45 @@ data class XmltvProgramme(
 )
 
 /**
- * EPG aus der XMLTV-Quelle des Providers (xmltv.php). Desktop-Variante:
- * StAX-Parser (JDK) statt Android XmlPullParser, Cache in ~/.smartys-iptv/.
+ * Gemeinsames XMLTV-EPG fuer Provider und freies Panel-Backup.
+ *
+ * - Provider zuerst; panel.smartys.tech/epg/DE.xml nur wenn dieser leer/ausfaellt.
+ * - StAX-Streaming statt DOM, damit auch grosse XML-Dateien auf Desktop/Windows
+ *   nicht als kompletter Dokumentenbaum im Speicher liegen.
+ * - Senderzuordnung: exakte channel-id, dann display-name/Name, dann Aliasse.
+ * - Provider-Cache per SHA-256 der Quelle getrennt; Zugangsdaten stehen nie im
+ *   Dateinamen. Das Panel-Backup hat einen eigenen 24-h-Cache.
  */
 object XmltvEpg {
+    private data class Source(
+        val byId: Map<String, List<XmltvProgramme>> = emptyMap(),
+        val byName: Map<String, List<XmltvProgramme>> = emptyMap(),
+    )
 
-    private val index = HashMap<String, MutableList<XmltvProgramme>>()
-    private val fallbackIndex = HashMap<String, MutableList<XmltvProgramme>>()
+    private data class Parsed(
+        val byId: Map<String, List<XmltvProgramme>>,
+        val channelNames: Map<String, String>,
+    )
+
+    @Volatile private var provider = Source()
+    @Volatile private var fallback = Source()
     @Volatile private var loaded = false
-    @Volatile private var loading = false
+    @Volatile private var fallbackLoaded = false
+    @Volatile private var providerLoading = false
+    @Volatile private var fallbackLoading = false
+
     var lastRefreshMs: Long = 0
         private set
 
-    fun isReady(): Boolean = loaded
+    private val aliases = mapOf(
+        "ard" to "daserste",
+        "erstes" to "daserste",
+        "skycinemapremieren" to "skycinemapremiere",
+    )
+
+    fun isReady(): Boolean = loaded || fallbackLoaded
+    fun hasProviderData(): Boolean = provider.byId.isNotEmpty()
+    fun hasFallbackData(): Boolean = fallback.byId.isNotEmpty()
 
     private fun cacheDir(): File {
         val d = File(System.getProperty("user.home"), ".smartys-iptv/cache")
@@ -41,159 +70,194 @@ object XmltvEpg {
         return d
     }
 
+    private fun cacheKey(url: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        return digest.take(16).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun download(url: String, target: File) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 90_000
+        conn.setRequestProperty("User-Agent", "SmartysIPTV-Desktop/2.4")
+        conn.setRequestProperty("Accept-Encoding", "identity")
+        try {
+            if (conn.responseCode !in 200..299) {
+                throw java.io.IOException("EPG HTTP ${conn.responseCode}")
+            }
+            conn.inputStream.use { input ->
+                target.outputStream().use { input.copyTo(it, 1 shl 16) }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun replaceFile(tmp: File, cache: File) {
+        try {
+            java.nio.file.Files.move(
+                tmp.toPath(), cache.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: Exception) {
+            tmp.copyTo(cache, overwrite = true)
+            tmp.delete()
+        }
+    }
+
     suspend fun ensureLoaded(xmltvUrl: String, forceRefresh: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
             if (loaded && !forceRefresh) return@withContext true
-            if (loading) return@withContext loaded
-            loading = true
+            if (providerLoading) return@withContext loaded
+            providerLoading = true
             try {
-                val cache = File(cacheDir(), "xmltv.xml")
+                val key = cacheKey(xmltvUrl)
+                val cache = File(cacheDir(), "xmltv-$key.xml")
                 val stale = !cache.exists() ||
                     System.currentTimeMillis() - cache.lastModified() > 12 * 3600 * 1000L
                 if (forceRefresh || stale) {
-                    val tmp = File(cacheDir(), "xmltv.xml.part")
-                    URL(xmltvUrl).openStream().use { input ->
-                        tmp.outputStream().use { input.copyTo(it, 1 shl 16) }
-                    }
-                    if (!tmp.renameTo(cache)) {
-                        // Rename kann auf manchen Dateisystemen schiefgehen, wenn
-                        // das Ziel noch offen ist — dann direkt kopieren + Rest löschen.
-                        tmp.copyTo(cache, overwrite = true)
+                    val tmp = File(cacheDir(), "xmltv-$key.xml.part")
+                    try {
+                        download(xmltvUrl, tmp)
+                        if (tmp.length() == 0L) throw java.io.IOException("Provider-EPG ist leer")
+                        replaceFile(tmp, cache)
+                    } finally {
                         tmp.delete()
                     }
                 }
-                parse(cache)
+                val parsed = parse(cache)
+                if (parsed.byId.isEmpty()) throw java.io.IOException("Provider-EPG enthaelt keine Sendungen")
+                provider = toSource(parsed)
                 loaded = true
                 lastRefreshMs = System.currentTimeMillis()
                 true
-            } catch (e: Exception) {
-                loaded = try {
-                    val cache = File(cacheDir(), "xmltv.xml")
-                    if (cache.exists()) { parse(cache); true } else false
-                } catch (e2: Exception) { false }
-                loaded
+            } catch (_: Exception) {
+                // Auch ein abgelaufener Cache ist besser als gar kein EPG.
+                val cache = File(cacheDir(), "xmltv-${cacheKey(xmltvUrl)}.xml")
+                val recovered = runCatching {
+                    if (!cache.exists()) return@runCatching false
+                    val parsed = parse(cache)
+                    if (parsed.byId.isEmpty()) return@runCatching false
+                    provider = toSource(parsed)
+                    true
+                }.getOrDefault(false)
+                loaded = recovered
+                recovered
             } finally {
-                loading = false
+                providerLoading = false
             }
         }
 
-    private fun parse(file: File) {
-        val newIndex = HashMap<String, MutableList<XmltvProgramme>>()
-        val f = XMLInputFactory.newFactory()
+    /** Freies Backup vom eigenen Panel; Laendercode bleibt dynamisch. */
+    suspend fun loadFallback(country: String = "DE", forceRefresh: Boolean = false): Boolean =
+        withContext(Dispatchers.IO) {
+            if (fallbackLoaded && !forceRefresh) return@withContext true
+            if (fallbackLoading) return@withContext fallbackLoaded
+            fallbackLoading = true
+            val land = country.uppercase(Locale.ROOT).filter { it.isLetter() }.ifEmpty { "DE" }
+            try {
+                val cache = File(cacheDir(), "panel-$land.xml")
+                val stale = !cache.exists() ||
+                    System.currentTimeMillis() - cache.lastModified() > 24 * 3600 * 1000L
+                if (forceRefresh || stale) {
+                    val tmp = File(cacheDir(), "panel-$land.xml.part")
+                    try {
+                        download("https://panel.smartys.tech/epg/$land.xml", tmp)
+                        if (tmp.length() == 0L) throw java.io.IOException("Panel-EPG ist leer")
+                        replaceFile(tmp, cache)
+                    } finally {
+                        tmp.delete()
+                    }
+                }
+                val parsed = parse(cache)
+                if (parsed.byId.isEmpty()) throw java.io.IOException("Panel-EPG enthaelt keine Sendungen")
+                fallback = toSource(parsed)
+                fallbackLoaded = true
+                lastRefreshMs = System.currentTimeMillis()
+                true
+            } catch (_: Exception) {
+                val cache = File(cacheDir(), "panel-$land.xml")
+                val recovered = runCatching {
+                    if (!cache.exists()) return@runCatching false
+                    val parsed = parse(cache)
+                    if (parsed.byId.isEmpty()) return@runCatching false
+                    fallback = toSource(parsed)
+                    true
+                }.getOrDefault(false)
+                fallbackLoaded = recovered
+                recovered
+            } finally {
+                fallbackLoading = false
+            }
+        }
+
+    private fun parse(file: File): Parsed {
+        val byId = HashMap<String, MutableList<XmltvProgramme>>()
+        val channelNames = HashMap<String, String>()
+        val factory = XMLInputFactory.newFactory()
+        runCatching { factory.setProperty(XMLInputFactory.SUPPORT_DTD, false) }
+        runCatching { factory.setProperty("javax.xml.stream.isSupportingExternalEntities", false) }
+
         FileInputStream(file).use { fis ->
-            val r = f.createXMLStreamReader(fis, "utf-8")
-            var curChannel: String? = null
+            val r = factory.createXMLStreamReader(fis, "utf-8")
+            var channelElement: String? = null
+            var programmeChannel: String? = null
             var curStart = 0L
             var curStop = 0L
-            var curTitle: String? = null
-            var curDesc: String? = null
-            var inTitle = false
-            var inDesc = false
-            while (r.hasNext()) {
-                when (r.next()) {
-                    XMLStreamConstants.START_ELEMENT -> when (r.localName) {
-                        "programme" -> {
-                            curChannel = r.getAttributeValue(null, "channel")
-                            curStart = parseXmltvTime(r.getAttributeValue(null, "start"))
-                            curStop = parseXmltvTime(r.getAttributeValue(null, "stop"))
-                            curTitle = null; curDesc = null
-                        }
-                        "title" -> inTitle = true
-                        "desc" -> inDesc = true
-                    }
-                    XMLStreamConstants.CHARACTERS -> {
-                        if (inTitle) curTitle = r.text
-                        if (inDesc) curDesc = r.text
-                    }
-                    XMLStreamConstants.END_ELEMENT -> when (r.localName) {
-                        "title" -> inTitle = false
-                        "desc" -> inDesc = false
-                        "programme" -> {
-                            val ch = curChannel
-                            if (ch != null && curTitle != null && curStart > 0) {
-                                newIndex.getOrPut(ch) { mutableListOf() }
-                                    .add(XmltvProgramme(curStart, curStop, curTitle!!.trim(), curDesc?.trim()))
-                            }
-                            inTitle = false; inDesc = false
-                        }
-                    }
-                }
-            }
-            r.close()
-        }
-        newIndex.values.forEach { it.sortBy { p -> p.start } }
-        synchronized(index) { index.clear(); index.putAll(newIndex) }
-    }
-
-    suspend fun loadFallback(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val cache = File(cacheDir(), "epg_pw_de.xml")
-            val stale = !cache.exists() ||
-                System.currentTimeMillis() - cache.lastModified() > 24 * 3600 * 1000L
-            if (stale) {
-                val tmp = File(cacheDir(), "epg_pw_de.xml.part")
-                val conn = URL("https://epg.pw/xmltv/epg_DE.xml.gz").openConnection() as HttpURLConnection
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 60_000
-                conn.setRequestProperty("Accept-Encoding", "gzip")
-                conn.inputStream.use { input ->
-                    java.util.zip.GZIPInputStream(input).use { gz ->
-                        tmp.outputStream().use { gz.copyTo(it, 1 shl 16) }
-                    }
-                }
-                tmp.renameTo(cache)
-            }
-            parseFallback(cache)
-            true
-        } catch (e: Exception) { false }
-    }
-
-    private fun parseFallback(file: File) {
-        val newIndex = HashMap<String, MutableList<XmltvProgramme>>()
-        val f = XMLInputFactory.newFactory()
-        FileInputStream(file).use { fis ->
-            val r = f.createXMLStreamReader(fis, "utf-8")
-            val idToName = HashMap<String, String>()
-            var curId: String? = null
             var inDisplayName = false
             var inTitle = false
             var inDesc = false
-            var curChannel: String? = null
-            var curStart = 0L
-            var curStop = 0L
-            var curTitle: String? = null
-            var curDesc: String? = null
+            val displayName = StringBuilder()
+            val title = StringBuilder()
+            val desc = StringBuilder()
+
             while (r.hasNext()) {
                 when (r.next()) {
                     XMLStreamConstants.START_ELEMENT -> when (r.localName) {
-                        "channel" -> curId = r.getAttributeValue(null, "id")
-                        "display-name" -> inDisplayName = true
+                        "channel" -> channelElement = r.getAttributeValue(null, "id")
+                        "display-name" -> {
+                            inDisplayName = true
+                            displayName.setLength(0)
+                        }
                         "programme" -> {
-                            curChannel = r.getAttributeValue(null, "channel")
+                            programmeChannel = r.getAttributeValue(null, "channel")
                             curStart = parseXmltvTime(r.getAttributeValue(null, "start"))
                             curStop = parseXmltvTime(r.getAttributeValue(null, "stop"))
-                            curTitle = null; curDesc = null
+                            title.setLength(0); desc.setLength(0)
                         }
                         "title" -> inTitle = true
                         "desc" -> inDesc = true
                     }
-                    XMLStreamConstants.CHARACTERS -> {
-                        if (inDisplayName && curId != null) idToName[curId!!] = r.text.trim()
-                        if (inTitle) curTitle = r.text
-                        if (inDesc) curDesc = r.text
+                    XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> {
+                        if (inDisplayName) displayName.append(r.text)
+                        if (inTitle) title.append(r.text)
+                        if (inDesc) desc.append(r.text)
                     }
                     XMLStreamConstants.END_ELEMENT -> when (r.localName) {
-                        "display-name" -> inDisplayName = false
-                        "channel" -> curId = null
+                        "display-name" -> {
+                            val id = channelElement
+                            val name = displayName.toString().trim()
+                            if (id != null && name.isNotEmpty() && !channelNames.containsKey(id)) {
+                                channelNames[id] = name
+                            }
+                            inDisplayName = false
+                        }
+                        "channel" -> channelElement = null
                         "title" -> inTitle = false
                         "desc" -> inDesc = false
                         "programme" -> {
-                            val ch = curChannel
-                            if (ch != null && curTitle != null && curStart > 0) {
-                                val key = idToName[ch]?.let { normName(it) } ?: ch
-                                newIndex.getOrPut(key) { mutableListOf() }
-                                    .add(XmltvProgramme(curStart, curStop, curTitle!!.trim(), curDesc?.trim()))
+                            val ch = programmeChannel
+                            val programmeTitle = title.toString().trim()
+                            if (ch != null && programmeTitle.isNotEmpty() && curStart > 0) {
+                                byId.getOrPut(ch) { mutableListOf() }.add(
+                                    XmltvProgramme(
+                                        curStart, curStop, programmeTitle,
+                                        desc.toString().trim().ifEmpty { null },
+                                    )
+                                )
                             }
+                            programmeChannel = null
                             inTitle = false; inDesc = false
                         }
                     }
@@ -201,8 +265,24 @@ object XmltvEpg {
             }
             r.close()
         }
-        newIndex.values.forEach { it.sortBy { p -> p.start } }
-        synchronized(fallbackIndex) { fallbackIndex.clear(); fallbackIndex.putAll(newIndex) }
+        byId.values.forEach { list -> list.sortBy { it.start } }
+        return Parsed(byId, channelNames)
+    }
+
+    private fun toSource(parsed: Parsed): Source {
+        val byName = HashMap<String, MutableList<XmltvProgramme>>()
+        // Manche Provider verwenden bereits den Klartextnamen als channel-id.
+        parsed.byId.keys.forEach { id ->
+            val key = normName(id)
+            if (key.isNotEmpty()) byName[key] = parsed.byId[id]!!.toMutableList()
+        }
+        // XMLTV display-name ist die wichtige Zuordnung fuer das Panel-EPG.
+        parsed.channelNames.forEach { (id, name) ->
+            val programmes = parsed.byId[id] ?: return@forEach
+            val key = normName(name)
+            if (key.isNotEmpty()) byName[key] = programmes.toMutableList()
+        }
+        return Source(parsed.byId, byName)
     }
 
     private fun parseXmltvTime(s: String?): Long = try {
@@ -212,7 +292,7 @@ object XmltvEpg {
                 "+" in s -> s.substringAfterLast("+").let { o ->
                     (o.take(2).toIntOrNull() ?: 0) * 3600 + (o.drop(2).take(2).toIntOrNull() ?: 0) * 60
                 }
-                "-" in s.substring(9) -> s.substringAfterLast("-").let { o ->
+                "-" in s.substring(9.coerceAtMost(s.length)) -> s.substringAfterLast("-").let { o ->
                     -((o.take(2).toIntOrNull() ?: 0) * 3600 + (o.drop(2).take(2).toIntOrNull() ?: 0) * 60)
                 }
                 else -> 0
@@ -221,50 +301,92 @@ object XmltvEpg {
             fmt.timeZone = TimeZone.getTimeZone("UTC")
             fmt.parse(core)?.time?.minus(tzSecs * 1000L) ?: 0L
         }
-    } catch (e: Exception) { 0L }
+    } catch (_: Exception) { 0L }
 
-    fun normName(n: String): String = n.lowercase()
-        .replace("de - ", "").replace("de:", "").replace("de-", "")
-        .replace("uhd", "").replace("fhd", "").replace("hd", "")
-        .replace("4k", "").replace("ä", "a").replace("ö", "o").replace("ü", "u")
-        .replace("ß", "ss").replace(".", "").replace(":", "").replace("+", "")
-        .replace("&", "").replace("(", "").replace(")", "").replace("!", "")
-        .replace(" ", "").trim()
-
-    fun getNowAndNext(channelId: String?, now: Long = System.currentTimeMillis()): Pair<XmltvProgramme?, XmltvProgramme?> {
-        if (channelId.isNullOrBlank()) return null to null
-        val progs = synchronized(index) { index[channelId] } ?: return null to null
-        return nowAndNextFrom(progs, now)
+    fun normName(n: String): String {
+        var value = DisplayTitle.clean(n).lowercase(Locale.ROOT)
+        value = Normalizer.normalize(value, Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace("ß", "ss")
+        value = value.replace(Regex("[^a-z0-9]+"), " ").trim()
+        val tokens = value.split(" ").filter { it.isNotBlank() }.toMutableList()
+        val laender = setOf(
+            "de", "at", "ch", "tr", "uk", "us", "usa", "nl", "be", "pl",
+            "fr", "it", "es", "pt", "cz", "sk", "hu", "ro", "bg", "gr",
+        )
+        if (tokens.size > 1 && tokens.first() in laender) tokens.removeAt(0)
+        val quality = setOf("hd", "fhd", "sd", "uhd", "4k", "8k", "fullhd", "h265", "hevc")
+        while (tokens.isNotEmpty() && tokens.last() in quality) tokens.removeAt(tokens.lastIndex)
+        return tokens.joinToString("")
     }
 
-    fun fallbackNowAndNext(channelName: String?, now: Long = System.currentTimeMillis()): Pair<XmltvProgramme?, XmltvProgramme?> {
-        if (channelName.isNullOrBlank()) return null to null
-        val key = normName(channelName)
-        val progs = synchronized(fallbackIndex) { fallbackIndex[key] } ?: return null to null
-        return nowAndNextFrom(progs, now)
-    }
-
-    fun programmesFor(channelId: String?): List<XmltvProgramme> {
-        if (channelId.isNullOrBlank()) return emptyList()
-        return synchronized(index) { index[channelId]?.toList() } ?: emptyList()
-    }
-
-    fun programmesForName(channelName: String?): List<XmltvProgramme> {
+    private fun named(source: Source, channelName: String?): List<XmltvProgramme> {
         if (channelName.isNullOrBlank()) return emptyList()
         val key = normName(channelName)
-        return synchronized(fallbackIndex) { fallbackIndex[key]?.toList() } ?: emptyList()
+        if (key.isEmpty()) return emptyList()
+        return source.byName[key]
+            ?: aliases[key]?.let { source.byName[it] }
+            ?: emptyList()
     }
+
+    /** Erst exakte ID; wenn dort nichts liegt, Name und Alias — auch bei vorhandener ID. */
+    fun programmesFor(channelId: String?, channelName: String?): List<XmltvProgramme> {
+        if (!channelId.isNullOrBlank()) {
+            provider.byId[channelId]?.let { if (it.isNotEmpty()) return it }
+            fallback.byId[channelId]?.let { if (it.isNotEmpty()) return it }
+        }
+        val providerNamed = named(provider, channelName)
+        if (providerNamed.isNotEmpty()) return providerNamed
+        val fallbackNamed = named(fallback, channelName)
+        if (fallbackNamed.isNotEmpty()) return fallbackNamed
+        // Falls nur eine textuelle channel-id vorliegt, darf auch sie als Name dienen.
+        if (!channelId.isNullOrBlank()) {
+            val providerIdName = named(provider, channelId)
+            if (providerIdName.isNotEmpty()) return providerIdName
+            return named(fallback, channelId)
+        }
+        return emptyList()
+    }
+
+    fun programmesFor(channelId: String?): List<XmltvProgramme> = programmesFor(channelId, null)
+
+    fun programmesForName(channelName: String?): List<XmltvProgramme> {
+        val direct = named(provider, channelName)
+        return direct.ifEmpty { named(fallback, channelName) }
+    }
+
+    fun getNowAndNext(
+        channelId: String?,
+        channelName: String?,
+        now: Long = System.currentTimeMillis(),
+    ): Pair<XmltvProgramme?, XmltvProgramme?> = nowAndNextFrom(programmesFor(channelId, channelName), now)
+
+    fun getNowAndNext(
+        channelId: String?,
+        now: Long = System.currentTimeMillis(),
+    ): Pair<XmltvProgramme?, XmltvProgramme?> = getNowAndNext(channelId, null, now)
+
+    fun fallbackNowAndNext(
+        channelName: String?,
+        now: Long = System.currentTimeMillis(),
+    ): Pair<XmltvProgramme?, XmltvProgramme?> = nowAndNextFrom(named(fallback, channelName), now)
 
     private fun nowAndNextFrom(progs: List<XmltvProgramme>, now: Long): Pair<XmltvProgramme?, XmltvProgramme?> {
         if (progs.isEmpty()) return null to null
-        var lo = 0; var hi = progs.size - 1
+        var lo = 0
+        var hi = progs.size - 1
         var cur: XmltvProgramme? = null
         while (lo <= hi) {
             val mid = (lo + hi) / 2
-            if (progs[mid].start <= now) { cur = progs[mid]; lo = mid + 1 } else hi = mid - 1
+            if (progs[mid].start <= now) {
+                cur = progs[mid]
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
         }
         if (cur != null && cur.stop in 1..now) cur = null
-        val next: XmltvProgramme? = if (cur != null) {
+        val next = if (cur != null) {
             val byStop = progs.indexOfFirst { cur.stop > 0 && it.start >= cur.stop }
             if (byStop >= 0) progs[byStop] else progs.getOrNull(progs.indexOf(cur) + 1)
         } else {
@@ -275,7 +397,25 @@ object XmltvEpg {
 
     fun hhmm(epoch: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epoch))
 
+    /** Profil-/Line-Wechsel: nur RAM verwerfen, Datei-Caches bleiben pro Quelle getrennt. */
+    fun reset() {
+        provider = Source()
+        fallback = Source()
+        loaded = false
+        fallbackLoaded = false
+    }
+
+    /** Manueller Cache-Reset: EPG und Senderlogos loeschen, niemals Downloads/Aufnahmen. */
     fun clearCache() {
-        synchronized(this) { index.clear(); fallbackIndex.clear(); loaded = false }
+        reset()
+        cacheDir().listFiles()?.forEach { file ->
+            val name = file.name
+            val epgFile = name == "xmltv.xml" || name == "epg_pw_de.xml" ||
+                name.startsWith("xmltv-") || name.startsWith("panel-")
+            if (file.isFile && epgFile) file.delete()
+        }
+        File(cacheDir(), "logos").listFiles()?.forEach { file ->
+            if (file.isFile) file.delete()
+        }
     }
 }

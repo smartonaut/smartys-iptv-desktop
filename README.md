@@ -8,7 +8,8 @@ Plattformübergreifender IPTV-Player (Kotlin, Compose Multiplatform).
 
 - **Live-TV** mit Kanal-Liste, Kategorien, Favoriten, Sortierung (Nummer / A–Z / manuell),
   Mehrfachauswahl von Gruppen und Multi-View für bis zu vier Sender gleichzeitig
-- **Programm-Raster** — Zeitachse waagerecht, Sender untereinander, sechs Stunden
+- **Programm-Raster** — Provider-XMLTV plus Panel-Fallback
+  (`panel.smartys.tech/epg/DE.xml`), ID-/Namen-/Alias-Matching, sechs Stunden
   Fenster, laufende Sendung hervorgehoben, Klick startet den Kanal
 - **VOD und Serien** mit Staffeln, Episoden, Fortsetzen an der Abbruchstelle und
   Abspann-Erkennung (sieben Minuten Fenster, drei Treffer); vor dem Sprung zur
@@ -49,11 +50,29 @@ Platzhalter werden zur Laufzeit über `I18n.sf(...)` gefüllt, einfache Texte ü
 
 ## Build
 
+### Linux (DEB/RPM)
+
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-./build.sh
-# → desktop/build/compose/binaries/main/deb/smartysiptv_*.deb
+./gradlew :desktop:jvmTest :desktop:packageDeb :desktop:packageRpm --console=plain
+# → desktop/build/compose/binaries/main/{deb,rpm}/
 ```
+
+`./build.sh` führt Tests + DEB-Build + lokale Installation aus und behält drei
+DEB-Backups.
+
+### Windows (MSI)
+
+Windows kann nicht unter Linux cross-gebaut werden. Auf einem Windows-Host mit
+JDK 17 und WiX 3.14:
+
+```bat
+gradlew.bat :desktop:jvmTest :desktop:packageMsi --console=plain
+```
+
+Vor jedem Paketbau prüft `verifyNativeResources`, ob die zum Host passenden
+`libvlc`/`libmpv`-ZIPs vorhanden sind. Linux-Pakete enthalten nur Linux-Natives,
+das MSI nur Windows-Natives. macOS ist kein Release-Ziel.
 
 ## Logs
 

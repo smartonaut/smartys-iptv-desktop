@@ -515,16 +515,30 @@ fun SettingsScreen(vm: DesktopViewModel) {
             ChannelPrefs.unhideAll()
         }
         Spacer(Modifier.height(8.dp))
-        SettingButton("Kategorie-Sortierung zurücksetzen (Live-TV)") {
-            CategoryPrefs.unhideAll("live")
+        SettingButton("Kategorien zurücksetzen (Live-TV)") {
+            CategoryPrefs.reset("live")
         }
         Spacer(Modifier.height(8.dp))
-        SettingButton("Kategorie-Sortierung zurücksetzen (Filme)") {
-            CategoryPrefs.unhideAll("movies")
+        SettingButton("Kategorien zurücksetzen (Filme)") {
+            CategoryPrefs.reset("movies")
         }
         Spacer(Modifier.height(8.dp))
-        SettingButton("Kategorie-Sortierung zurücksetzen (Serien)") {
-            CategoryPrefs.unhideAll("series")
+        SettingButton("Kategorien zurücksetzen (Serien)") {
+            CategoryPrefs.reset("series")
+        }
+
+        Spacer(Modifier.height(8.dp))
+        var cacheGeloescht by remember { mutableStateOf(false) }
+        SettingButton("Cache & Logos leeren — EPG neu laden") {
+            vm.clearEpg()
+            cacheGeloescht = true
+        }
+        if (cacheGeloescht) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                I18n.s("EPG- und Logo-Cache gelöscht. EPG wird neu geladen."),
+                color = Accent, fontSize = 12.sp,
+            )
         }
 
         Spacer(Modifier.height(24.dp))

@@ -7,8 +7,11 @@ cd "$(dirname "$0")"
 
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
+echo "==> Tests ..."
+./gradlew :desktop:jvmTest --console=plain
+
 echo "==> Kompiliere + baue .deb ..."
-gradle :desktop:packageDeb --console=plain
+./gradlew :desktop:packageDeb --console=plain
 
 DEB=$(ls -1t desktop/build/compose/binaries/main/deb/smartysiptv_*-1_amd64.deb 2>/dev/null | head -1)
 if [[ ! -f "$DEB" ]]; then

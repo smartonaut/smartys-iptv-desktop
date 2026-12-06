@@ -158,7 +158,7 @@ private fun EpgRecordDialog(vm: DesktopViewModel, state: AppState.Ready, onDismi
     var selectedChannel by remember { mutableStateOf<LiveStream?>(null) }
     var pendingProgramme by remember { mutableStateOf<XmltvProgramme?>(null) }
     val programmes = remember(selectedChannel) {
-        selectedChannel?.let { XmltvEpg.programmesFor(it.epgChannelId).orEmpty().ifEmpty { XmltvEpg.programmesForName(it.name) } }
+        selectedChannel?.let { XmltvEpg.programmesFor(it.epgChannelId, it.name) }
             ?: emptyList()
     }
 

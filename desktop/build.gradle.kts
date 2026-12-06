@@ -14,7 +14,8 @@ plugins {
  * selbst konnte sie nicht anzeigen, und eine hartkodierte Fusszeile waere beim
  * naechsten Bump stehengeblieben.
  */
-val appVersion = "2.3.16"
+val appVersion = "2.4.0"
+val windowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 
 // Erzeugt BuildInfo.kt mit der Version. Laeuft bei jedem Build neu, damit die
 // angezeigte Nummer nicht von der Paketversion weglaufen kann.
@@ -55,6 +56,13 @@ kotlin {
     sourceSets {
         val jvmMain by getting {
             kotlin.srcDir(generateBuildInfo)
+            // Pro Release nur die Engine des Zielsystems ins App-Jar legen.
+            // Sonst enthaelt das Linux-Paket zusaetzlich ~100 MB Windows-Zips.
+            if (windowsHost) {
+                resources.exclude("libvlc/*linux*", "libmpv/*linux*")
+            } else {
+                resources.exclude("libvlc/*windows*", "libmpv/*windows*")
+            }
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(compose.runtime)
@@ -85,12 +93,32 @@ kotlin {
     }
 }
 
+/** Verhindert scheinbar erfolgreiche Installer ohne Video-Engine. */
+val verifyNativeResources by tasks.registering {
+    doLast {
+        val suffix = if (windowsHost) "windows-x64.zip" else "linux-x64.zip"
+        val required = listOf("libvlc/libvlc-$suffix", "libmpv/libmpv-$suffix")
+        required.forEach { relative ->
+            val file = file("src/jvmMain/resources/$relative")
+            if (!file.isFile || file.length() < 1_000_000L) {
+                throw GradleException("Native Engine fehlt oder ist zu klein: ${file.absolutePath}")
+            }
+        }
+    }
+}
+tasks.configureEach {
+    if (name == "createDistributable" || name == "packageDistributionForCurrentOS" ||
+        name == "packageDeb" || name == "packageRpm" || name == "packageMsi") {
+        dependsOn(verifyNativeResources)
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "com.smartys.iptv.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg)
+            targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "SmartysIPTV"
             packageVersion = appVersion
             description = "Smartys IPTV — Live-TV, Filme und Serien auf dem Desktop"

@@ -5,8 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,7 +35,7 @@ import java.util.Locale
  */
 private const val ZEITFENSTER_STUNDEN = 6
 private const val DP_PRO_MINUTE = 3.2f
-private const val ZEILE_HOEHE = 58
+private const val ZEILE_HOEHE = 64
 private const val SENDER_BREITE = 148
 
 private val zeitFormat = SimpleDateFormat("HH:mm", Locale.GERMAN)
@@ -62,7 +64,23 @@ fun EpgGridScreen(
     val gesamtBreite = (ZEITFENSTER_STUNDEN * 60 * DP_PRO_MINUTE).dp
 
     val hState = rememberScrollState()
-    val vState = rememberScrollState()
+    val listState = rememberLazyListState()
+    // Wie webOS: nur Sender mit tatsaechlich vorhandenem Programm anzeigen.
+    val sichtbareStreams = remember(streams, epgBereit) {
+        if (!epgBereit) emptyList() else streams.filter {
+            XmltvEpg.programmesFor(it.epgChannelId, it.name).isNotEmpty()
+        }
+    }
+    LaunchedEffect(fensterStart, sichtbareStreams) {
+        hState.scrollTo(0)
+        val jetzt = System.currentTimeMillis()
+        val aktuell = sichtbareStreams.indexOfFirst { sender ->
+            XmltvEpg.programmesFor(sender.epgChannelId, sender.name).any {
+                it.start <= jetzt && it.stop > jetzt
+            }
+        }
+        if (aktuell > 0) listState.scrollToItem(aktuell)
+    }
 
     fun xVon(zeit: Long): Float =
         ((zeit - fensterStart) / 60_000f).coerceAtLeast(0f) * DP_PRO_MINUTE
@@ -76,7 +94,7 @@ fun EpgGridScreen(
             Text(I18n.s("Programm"), color = TextHi, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(16.dp))
             Text(
-                I18n.sf("{0} Sender · {1} Stunden", streams.size, ZEITFENSTER_STUNDEN),
+                I18n.sf("{0} Sender · {1} Stunden", sichtbareStreams.size, ZEITFENSTER_STUNDEN),
                 color = TextMid, fontSize = 13.sp
             )
             Spacer(Modifier.weight(1f))
@@ -142,12 +160,12 @@ fun EpgGridScreen(
         }
         Spacer(Modifier.height(4.dp))
 
-        // ---- Senderzeilen ----
-        Column(Modifier.fillMaxSize().verticalScroll(vState)) {
-            streams.forEach { sender ->
-                val programme = remember(sender.streamId, fensterStart) {
-                    val alle = XmltvEpg.programmesFor(sender.epgChannelId)
-                        .ifEmpty { XmltvEpg.programmesForName(sender.name) }
+        // Virtualisiert: bei mehreren tausend Sendern werden nur sichtbare Zeilen
+        // komponiert, statt die gesamte Liste auf einmal.
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            items(sichtbareStreams, key = { "${it.providerIndex}:${it.streamId}" }) { sender ->
+                val programme = remember(sender.streamId, fensterStart, epgBereit) {
+                    val alle = XmltvEpg.programmesFor(sender.epgChannelId, sender.name)
                     alle.filter { it.stop > fensterStart && it.start < fensterEnde }
                 }
                 val jetzt = System.currentTimeMillis()
@@ -163,7 +181,7 @@ fun EpgGridScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            sender.name,
+                            DisplayTitle.clean(sender.name),
                             color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
@@ -224,7 +242,7 @@ fun EpgGridScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            item { Spacer(Modifier.height(20.dp)) }
         }
     }
 }

@@ -67,10 +67,17 @@ fun LiveTvScreen(vm: DesktopViewModel, state: AppState.Ready, onPlay: (LiveStrea
 
     // Programm-Raster als eigene Ansicht (Parität zur iOS-App)
     if (zeigeEpg) {
+        val sichtbareKatIds = CategoryPrefs.applyTo("live", state.categories).map { it.id }.toSet()
+        val epgStreams = state.channels.filter {
+            it.categoryId in sichtbareKatIds && !ChannelPrefs.isHidden(it.streamId)
+        }
+        // Beide State-Flags beobachten: Das Raster zeichnet auch neu, wenn NUR
+        // das Panel-Backup nach dem Provider-Fehler erfolgreich nachgeladen hat.
+        val epgBereit = vm.xmltvReady.value || vm.fallbackReady.value
         EpgGridScreen(
-            streams = state.channels,
-            epgBereit = XmltvEpg.isReady(),
-            epgStatus = if (vm.xmltvReady.value) null else I18n.s("EPG wird noch geladen."),
+            streams = epgStreams,
+            epgBereit = epgBereit,
+            epgStatus = if (epgBereit) null else I18n.s("EPG wird noch geladen."),
             onEpgLaden = { vm.epgNachladen() },
             onKanalWaehlen = { sender ->
                 zeigeEpg = false
@@ -293,6 +300,28 @@ fun LiveTvScreen(vm: DesktopViewModel, state: AppState.Ready, onPlay: (LiveStrea
 }
 
 @Composable
+private fun ChannelLogo(ch: LiveStream) {
+    var fehlgeschlagen by remember(ch.streamId) { mutableStateOf(false) }
+    val icon = ch.streamIcon
+    Box(
+        Modifier.width(48.dp).height(38.dp).clip(RoundedCornerShape(6.dp)).background(Card),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!icon.isNullOrBlank() && !fehlgeschlagen) {
+            AsyncImage(
+                model = icon,
+                contentDescription = DisplayTitle.clean(ch.name),
+                contentScale = ContentScale.Fit,
+                onError = { fehlgeschlagen = true },
+                modifier = Modifier.fillMaxSize().padding(4.dp),
+            )
+        } else {
+            Text(ch.num?.toString() ?: "•", color = TextMid, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
 private fun ChannelRow(ch: LiveStream, vm: DesktopViewModel, isFav: Boolean, onToggleFav: () -> Unit, onPlay: () -> Unit, onLongPress: () -> Unit) {
     val epg = vm.epgCache[ch.streamId]
     LaunchedEffect(ch.streamId) { vm.epgFor(ch) }
@@ -305,16 +334,14 @@ private fun ChannelRow(ch: LiveStream, vm: DesktopViewModel, isFav: Boolean, onT
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)).background(Card), contentAlignment = Alignment.Center) {
-            Text(ch.num?.toString() ?: "•", color = TextMid, fontSize = 13.sp)
-        }
+        ChannelLogo(ch)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (ChannelPrefs.isLocked(ch.streamId)) {
                     Text(I18n.s("🔒 "), color = Accent, fontSize = 13.sp)
                 }
-                Text(ch.name, color = TextHi, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(DisplayTitle.clean(ch.name), color = TextHi, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // Now/Next EPG
             val (now, next) = vm.nowNext(ch)

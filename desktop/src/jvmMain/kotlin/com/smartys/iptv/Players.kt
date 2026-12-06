@@ -419,9 +419,11 @@ fun LivePlayerScreen(ch: LiveStream, url: String, vm: DesktopViewModel, onBack: 
     // EPG-Slot + echter Fortschrittsbalken + "Danach"-Zeile. Kein VLC-Filter
     // (unter VLC 3 unzuverlaessig), daher plattformunabhaengig identisch.
     val osdBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    var osdVisible by remember { mutableStateOf(true) }
     fun showOsdNow() {
         if (osdBusy.getAndSet(true)) return
-        val (nowE, nextE) = XmltvEpg.getNowAndNext(ch.epgChannelId)
+        osdVisible = true
+        val (nowE, nextE) = XmltvEpg.getNowAndNext(ch.epgChannelId, ch.name)
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         val clock = fmt.format(Date())
         val prog = if (nowE != null && nowE.stop > nowE.start) {
@@ -429,7 +431,8 @@ fun LivePlayerScreen(ch: LiveStream, url: String, vm: DesktopViewModel, onBack: 
                 (nowE.stop - nowE.start)).coerceIn(0f, 1f)
         } else null
         val epgTxt = if (nowE != null) {
-            "${fmt.format(Date(nowE.start))}  ${nowE.title}  –  ${fmt.format(Date(nowE.stop))}   ·   $clock"
+            val restMin = ((nowE.stop - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L)
+            "${fmt.format(Date(nowE.start))}  ${nowE.title}  –  ${fmt.format(Date(nowE.stop))}   ·   noch $restMin min   ·   $clock"
         } else clock
         // Gruppe/Kategorie steht nicht mehr im OSD — die Zeile zeigt nur die
         // EPG-Daten (Start, Titel, Ende, Uhrzeit).
@@ -437,7 +440,7 @@ fun LivePlayerScreen(ch: LiveStream, url: String, vm: DesktopViewModel, onBack: 
         val nextTxt = nextE?.let { "Danach:  ${fmt.format(Date(it.start))}  ${it.title}" }
         player.showCard(
             VlcPlayer.OsdCard(
-                title = ch.name,
+                title = DisplayTitle.clean(ch.name),
                 sub = sub,
                 extra = nextTxt,
                 barPercent = prog,
@@ -446,6 +449,7 @@ fun LivePlayerScreen(ch: LiveStream, url: String, vm: DesktopViewModel, onBack: 
         )
         thread {
             Thread.sleep(5200)
+            osdVisible = false
             osdBusy.set(false)
         }
     }
@@ -690,7 +694,7 @@ fun LivePlayerScreen(ch: LiveStream, url: String, vm: DesktopViewModel, onBack: 
     // Bei „laufende Sendung": automatisch am EPG-Ende stoppen
     LaunchedEffect(recMode) {
         if (recMode == AdhocRecMode.CURRENT_SHOW) {
-            val end = XmltvEpg.getNowAndNext(ch.epgChannelId).first?.stop
+            val end = XmltvEpg.getNowAndNext(ch.epgChannelId, ch.name).first?.stop
             if (end != null && end > System.currentTimeMillis()) {
                 kotlinx.coroutines.delay(end - System.currentTimeMillis())
                 recEngine.stop()
@@ -770,13 +774,13 @@ fun LivePlayerScreen(ch: LiveStream, url: String, vm: DesktopViewModel, onBack: 
             }
         }
 
-        // Overlay-Kopfleiste
-        Row(
+        // Overlay-Kopfleiste nur zusammen mit dem OSD (wie webOS/Tizen).
+        if (osdVisible) Row(
             Modifier.fillMaxWidth().background(Color(0xAA0B0E14)).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(I18n.s("←"), color = Accent, fontSize = 22.sp, modifier = Modifier.clickable(onClick = onBack).padding(end = 14.dp))
-            Text(ch.name, color = TextHi, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(DisplayTitle.clean(ch.name), color = TextHi, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.weight(1f))
 
             // Erinnerung für die folgende Sendung (Parität zur iOS-Glocke)
@@ -785,7 +789,7 @@ fun LivePlayerScreen(ch: LiveStream, url: String, vm: DesktopViewModel, onBack: 
             var naechste by remember { mutableStateOf<XmltvProgramme?>(null) }
             LaunchedEffect(ch.epgChannelId, erinnerungTick) {
                 naechste = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    XmltvEpg.getNowAndNext(ch.epgChannelId).second
+                    XmltvEpg.getNowAndNext(ch.epgChannelId, ch.name).second
                 }
             }
             val folge = naechste

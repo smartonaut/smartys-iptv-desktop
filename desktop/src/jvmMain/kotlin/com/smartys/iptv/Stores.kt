@@ -360,6 +360,10 @@ object CategoryPrefs {
 
 
     fun unhideAll(scope: String) { prefs(scope).put("hidden", "") }
+    fun reset(scope: String) {
+        prefs(scope).remove("order")
+        prefs(scope).remove("hidden")
+    }
     fun isHidden(scope: String, catId: String): Boolean =
         prefs(scope).get("hidden", "")!!.split(",").filter { it.isNotBlank() }.contains(catId)
 

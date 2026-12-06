@@ -9,6 +9,23 @@ unabhängig gebaut und versioniert — die Nummern dürfen auseinanderlaufen.
 
 ## Linux (deb/rpm)
 
+### 2.4.0 — 06.12.2026
+
+- **EPG-Parität mit webOS:** Provider-XMLTV zuerst, bei Fehler oder leerem
+  Ergebnis `panel.smartys.tech/epg/DE.xml`; kein Umweg mehr über epg.pw.
+- Gemeinsame Senderzuordnung über channel-id, XMLTV-`display-name`, Namen und
+  Aliasse (`ARD` → `Das Erste`) für Liste, OSD, Raster und Aufnahmen.
+- Internationale Länder-/Qualitäts-Prefixe werden aus der Anzeige entfernt,
+  nicht nur „DE“. Senderlogos erscheinen in der Senderliste.
+- EPG-Raster lädt asynchron nach, filtert versteckte Gruppen/Kanäle und Sender
+  ohne Programm, scrollt auf die laufende Sendung und ist virtualisiert.
+- Player-Kopfzeile blendet sich mit dem OSD aus; EPG zeigt auch „noch X min“.
+- **Cache & Logos leeren** in den Einstellungen; Provider-Caches sind getrennt
+  und Profilwechsel verwerfen den alten EPG-Index vollständig.
+- Linux-Pakete enthalten nur noch Linux-libVLC/libmpv; Windows-Binaries werden
+  nicht mehr mitgeschleppt. Paketbau bricht ab, wenn die Engine fehlt.
+- JVM-Tests plus echter Panel-EPG-Integrationstest.
+
 ### 2.3.16 — 26.11.2026
 
 - **Kamera-Wand startet jetzt zuverlaessig.** Fenster und native Videoflaeche
@@ -85,6 +102,16 @@ unabhängig gebaut und versioniert — die Nummern dürfen auseinanderlaufen.
 
 ## Windows (msi)
 
+### 2.4.0 — 06.12.2026
+
+- Gleicher Funktionsstand wie Linux 2.4.0: Panel-EPG-Fallback, zentrales
+  ID-/Namen-/Alias-Matching, internationale Länderfilter, Senderlogos,
+  reaktives und virtualisiertes EPG-Raster, OSD-Kopfzeilenkopplung und
+  Einstellung „Cache & Logos leeren“.
+- Das MSI enthält ausschließlich Windows-libVLC/libmpv; fehlende native
+  Engines lassen den Paketbau mit klarer Fehlermeldung abbrechen.
+- Windows wird nativ auf einem Windows-Host mit JDK 17 + WiX gebaut, nicht
+  aus Linux cross-kompiliert.
 
 ### 2.2.9 — 21.11.2026
 

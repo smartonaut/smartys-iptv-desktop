@@ -458,8 +458,8 @@ class DesktopViewModel {
     /** Demo-Modus: legale öffentlich-rechtliche Sender ohne Pairing/Xtream abspielen. */
     fun startDemoMode() {
         state = AppState.Ready(DemoChannels.kategorien(), DemoChannels.build())
-        // EPG ohne Xtream: freies Fallback-EPG (epg.pw) laden, nowNext() fällt
-        // bei Demo-Kanälen (epgChannelId=null) auf fallbackNowAndNext(name) zurück.
+        // EPG ohne Xtream: freies Panel-Backup laden; die zentrale nowNext()-
+        // Suche nutzt danach automatisch die Namenszuordnung.
         scope.launch {
             if (XmltvEpg.loadFallback()) fallbackReady.value = true
         }
@@ -509,20 +509,20 @@ class DesktopViewModel {
         scope.launch {
             val url = "${c.url}/xmltv.php?username=${c.user}&password=${c.pass}"
             val ok = XmltvEpg.ensureLoaded(url)
-            if (ok) {
+            // Exakt wie webOS: Backup laden, wenn der Provider FEHLT oder leer
+            // ist — nicht nur dann, wenn der Provider erfolgreich war.
+            if (ok && XmltvEpg.hasProviderData()) {
                 xmltvReady.value = true
+            } else {
                 val fbOk = XmltvEpg.loadFallback()
-                if (fbOk) fallbackReady.value = true
+                fallbackReady.value = fbOk
+                xmltvReady.value = fbOk
             }
         }
     }
 
-    fun nowNext(ch: LiveStream): Pair<XmltvProgramme?, XmltvProgramme?> {
-        val (cur, next) = XmltvEpg.getNowAndNext(ch.epgChannelId)
-        if (cur != null || next != null) return cur to next
-        if (ch.epgChannelId.isNullOrBlank()) return XmltvEpg.fallbackNowAndNext(ch.name)
-        return null to null
-    }
+    fun nowNext(ch: LiveStream): Pair<XmltvProgramme?, XmltvProgramme?> =
+        XmltvEpg.getNowAndNext(ch.epgChannelId, ch.name)
 
     private fun decodeB64(s: String): String? = try {
         String(java.util.Base64.getDecoder().decode(s.trim()), Charsets.UTF_8).trim()
@@ -570,6 +570,9 @@ class DesktopViewModel {
         // EPG/VOD/Serien-Caches gehören ebenfalls zur alten Line.
         epgCache.clear()
         epgInFlight.clear()
+        XmltvEpg.reset()
+        xmltvReady.value = false
+        fallbackReady.value = false
         vodCategories = emptyList(); vodMovies = emptyList()
         seriesCategories = emptyList(); seriesShows = emptyList()
         vodError = null; vodLoading = false
@@ -598,6 +601,10 @@ class DesktopViewModel {
 
     fun clearEpg() {
         xmltvReady.value = false
+        fallbackReady.value = false
         XmltvEpg.clearCache()
+        epgCache.clear()
+        epgInFlight.clear()
+        epgNachladen()
     }
 }
