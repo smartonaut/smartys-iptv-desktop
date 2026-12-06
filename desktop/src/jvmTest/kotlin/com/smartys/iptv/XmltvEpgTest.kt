@@ -76,6 +76,7 @@ class XmltvEpgTest {
                     "DE - Sky Replay HD", "DE - Sky Cinema Action HD",
                     "DE - Sky Cinema Premieren HD", "DE - ProSieben MAXX HD",
                     "DE - DMAX HD", "DE - KiKA HD", "DE - Syfy HD",
+                    "DE - Deluxe Musik HD", "DE - E! Entertainment HD", "DE - n-tv HD",
                 )
                 sender.forEach { name ->
                     val treffer = XmltvEpg.programmesForName(name)

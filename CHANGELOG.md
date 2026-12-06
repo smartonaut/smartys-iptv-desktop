@@ -9,14 +9,14 @@ unabhängig gebaut und versioniert — die Nummern dürfen auseinanderlaufen.
 
 ## Linux (deb/rpm)
 
-### 2.4.1 — 06.12.2026
+### 2.4.2 — 06.12.2026
 
 - **Panel-EPG ergänzt jetzt einzelne Provider-Lücken:** Es wird auch geladen,
   wenn der Provider insgesamt bereits EPG-Daten liefert. Provider-Einträge haben
   weiterhin Vorrang; fehlende Sender wie VOX, sixx, 3sat oder arte kommen aus
   `panel.smartys.tech/epg/DE.xml`.
-- Echter Panel-Integrationstest für 16 gemeldete Standardsender inklusive Alias
-  Sky Cinema Premieren → Sky Cinema Premiere.
+- Echter Panel-Integrationstest für 19 gemeldete Standardsender inklusive Aliasse
+  Sky Cinema Premieren → Sky Cinema Premiere und Deluxe Musik → Deluxe Music.
 
 ### 2.4.0 — 06.12.2026
 
@@ -113,9 +113,9 @@ unabhängig gebaut und versioniert — die Nummern dürfen auseinanderlaufen.
 
 ## Windows (msi)
 
-### 2.4.1 — 06.12.2026
+### 2.4.2 — 06.12.2026
 
-- Gleicher EPG-Funktionsstand wie Linux 2.4.1: Das Panel ergänzt einzelne
+- Gleicher EPG-Funktionsstand wie Linux 2.4.2: Das Panel ergänzt einzelne
   fehlende Sender auch bei ansonsten gefülltem Provider-EPG; Provider-Daten
   behalten Vorrang.
 

@@ -59,6 +59,7 @@ object XmltvEpg {
         "ard" to "daserste",
         "erstes" to "daserste",
         "skycinemapremieren" to "skycinemapremiere",
+        "deluxemusik" to "deluxemusic",
     )
 
     fun isReady(): Boolean = loaded || fallbackLoaded
