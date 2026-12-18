@@ -1,6 +1,7 @@
 package com.smartys.iptv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -252,6 +253,17 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                 fontSize = 14.sp,
                 modifier = Modifier.clickable { onSelect(t) }.padding(horizontal = 14.dp, vertical = 6.dp)
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        // Smartys-Logo oben rechts in der App-Oberflaeche (nur UI-Chrome,
+        // NICHT im Videobild/Player).
+        val logo = remember { loadLogoPainter() }
+        if (logo != null) {
+            Image(
+                painter = logo,
+                contentDescription = "Smartys",
+                modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp))
             )
         }
     }
@@ -511,6 +523,16 @@ private fun loadWindowIcon(): androidx.compose.ui.graphics.painter.Painter? {
     return runCatching {
         val bytes = Thread.currentThread().contextClassLoader
             .getResourceAsStream("icon.png")?.readBytes() ?: return null
+        val bmp = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes)) ?: return null
+        BitmapPainter(bmp.toComposeImageBitmap())
+    }.getOrNull()
+}
+
+/** Lädt das Smartys-Logo fuer die Kopfzeile (oben rechts in der UI). */
+internal fun loadLogoPainter(): androidx.compose.ui.graphics.painter.Painter? {
+    return runCatching {
+        val bytes = Thread.currentThread().contextClassLoader
+            .getResourceAsStream("logo.png")?.readBytes() ?: return null
         val bmp = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes)) ?: return null
         BitmapPainter(bmp.toComposeImageBitmap())
     }.getOrNull()

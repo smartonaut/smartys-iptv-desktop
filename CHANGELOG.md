@@ -9,6 +9,14 @@ unabhängig gebaut und versioniert — die Nummern dürfen auseinanderlaufen.
 
 ## Linux (deb/rpm)
 
+### 2.4.3 — 18.12.2026
+
+- **Smartys-Logo rechts in der Tab-Leiste:** nach den Reitern, vor dem
+  Fensterrand; als gezeichnetes Bild aus `resources/logo.png` (28 dp), damit es
+  auf jeder Skalierung scharf bleibt. Nur Bedienoberflaeche, nicht im Videobild.
+- Keine funktionalen Aenderungen gegenueber 2.4.2.
+- Windows (MSI): unveraendert 2.4.2 — fuer 2.4.3 wurde kein MSI gebaut.
+
 ### 2.4.2 — 06.12.2026
 
 - **Panel-EPG ergänzt jetzt einzelne Provider-Lücken:** Es wird auch geladen,
